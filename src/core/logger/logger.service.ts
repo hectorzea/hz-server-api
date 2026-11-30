@@ -91,7 +91,7 @@ export class HzServerApiLogger implements LoggerService {
       activeTransports.push(lokiTransport);
     }
     this.logger = createLogger({
-      level: process.env.LOG_LEVEL || "info",
+      level: process.env.LOG_LEVEL || "http",
       levels: {
         error: 0,
         warn: 1,
@@ -152,6 +152,18 @@ export class HzServerApiLogger implements LoggerService {
       optionalParams
     );
     this.logger.verbose(formattedMessage, { context });
+  }
+
+  http(message: string, meta?: Record<string, unknown>) {
+    this.logger.log("http", message, { ...meta });
+  }
+
+  warnWithMeta(message: string, meta?: Record<string, unknown>) {
+    this.logger.warn(message, { ...meta });
+  }
+
+  errorWithMeta(message: string, meta?: Record<string, unknown>) {
+    this.logger.error(message, { ...meta });
   }
 
   private formatMessage(message: unknown): string {
