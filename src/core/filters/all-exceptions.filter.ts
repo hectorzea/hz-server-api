@@ -8,6 +8,7 @@ import {
 import { Request, Response } from "express";
 import { AppError } from "src/shared/errors/app.error";
 import { HzServerApiLogger } from "src/core/logger/logger.service";
+import { getRequestContext } from "src/core/logger/request-context";
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -45,6 +46,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       statusCode: status,
       code,
       message: clientMessage,
+      requestId: getRequestContext()?.requestId,
       path: request.url,
       method: request.method,
       timestamp: new Date().toISOString()

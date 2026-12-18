@@ -15,6 +15,7 @@ import { APP_FILTER } from "@nestjs/core";
 import { AllExceptionsFilter } from "src/core/filters/all-exceptions.filter";
 import { AuthModule } from "./modules/auth/auth.module";
 import { HttpLoggerMiddleware } from "./core/logger/http-logger.middleware";
+import { RequestContextMiddleware } from "./core/logger/request-context.middleware";
 
 @Module({
   imports: [
@@ -40,6 +41,8 @@ import { HttpLoggerMiddleware } from "./core/logger/http-logger.middleware";
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(HttpLoggerMiddleware).forRoutes("{*path}");
+    consumer
+      .apply(RequestContextMiddleware, HttpLoggerMiddleware)
+      .forRoutes("{*path}");
   }
 }

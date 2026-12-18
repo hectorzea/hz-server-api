@@ -1,6 +1,7 @@
 import { Injectable, NestMiddleware } from "@nestjs/common";
 import { NextFunction, Request, Response } from "express";
 import { HzServerApiLogger } from "./logger.service";
+import { bindCurrentRequestContext } from "./request-context";
 
 const EXCLUDED_PREFIXES = ["/metrics", "/api/docs", "/health"];
 
@@ -18,41 +19,45 @@ export class HttpLoggerMiddleware implements NestMiddleware {
 
     const startTime = process.hrtime.bigint();
 
-    res.on("finish", () => {
-      const durationNs = process.hrtime.bigint() - startTime;
-      const durationMs = Number(durationNs) / 1_000_000;
-      const roundedDurationMs = Math.round(durationMs * 100) / 100;
+    res.on(
+      "finish",
+      bindCurrentRequestContext(() => {
+        const durationNs = process.hrtime.bigint() - startTime;
+        const durationMs = Number(durationNs) / 1_000_000;
+        const roundedDurationMs = Math.round(durationMs * 100) / 100;
 
-      const statusCode = res.statusCode;
-      const route = (req.route as { path?: string } | undefined)?.path;
-      const contentLength = res.getHeader("content-length");
-      const userAgent = req.headers["user-agent"];
-      const user = (req as Request & { user?: { id?: string; email?: string } })
-        .user;
+        const statusCode = res.statusCode;
+        const route = (req.route as { path?: string } | undefined)?.path;
+        const contentLength = res.getHeader("content-length");
+        const userAgent = req.headers["user-agent"];
+        const user = (
+          req as Request & { user?: { id?: string; email?: string } }
+        ).user;
 
-      const meta: Record<string, unknown> = {
-        context: "HTTP",
-        method: req.method,
-        path,
-        route,
-        statusCode,
-        durationMs: roundedDurationMs,
-        contentLength: contentLength ? Number(contentLength) : undefined,
-        userAgent,
-        ip: req.ip,
-        userId: user?.id ?? user?.email
-      };
+        const meta: Record<string, unknown> = {
+          context: "HTTP",
+          method: req.method,
+          path,
+          route,
+          statusCode,
+          durationMs: roundedDurationMs,
+          contentLength: contentLength ? Number(contentLength) : undefined,
+          userAgent,
+          ip: req.ip,
+          userId: user?.id ?? user?.email
+        };
 
-      const summary = `${req.method} ${path} ${statusCode} - ${roundedDurationMs}ms`;
+        const summary = `${req.method} ${path} ${statusCode} - ${roundedDurationMs}ms`;
 
-      if (statusCode >= 500) {
-        this.logger.errorWithMeta(summary, meta);
-      } else if (statusCode >= 400) {
-        this.logger.warnWithMeta(summary, meta);
-      } else {
-        this.logger.http(summary, meta);
-      }
-    });
+        if (statusCode >= 500) {
+          this.logger.errorWithMeta(summary, meta);
+        } else if (statusCode >= 400) {
+          this.logger.warnWithMeta(summary, meta);
+        } else {
+          this.logger.http(summary, meta);
+        }
+      })
+    );
 
     next();
   }

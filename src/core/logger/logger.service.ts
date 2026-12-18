@@ -1,8 +1,20 @@
 import { Injectable, LoggerService } from "@nestjs/common";
 import { createLogger, format, transports, Logger } from "winston";
+import { getRequestContext } from "./request-context";
 import * as DailyRotateFile from "winston-daily-rotate-file";
 import * as path from "path";
 import * as fs from "fs";
+
+const requestContextFormat = format((info) => {
+  const ctx = getRequestContext();
+  if (ctx) {
+    info.requestId ??= ctx.requestId;
+    if (ctx.userId) {
+      info.userId ??= ctx.userId;
+    }
+  }
+  return info;
+});
 
 @Injectable()
 export class HzServerApiLogger implements LoggerService {
@@ -20,10 +32,12 @@ export class HzServerApiLogger implements LoggerService {
         format.colorize(),
         format.timestamp({ format: "YYYY-MM-DD HH:mm:ss" }),
         format.printf(
-          ({ timestamp, level, message, context, trace, stack }) => {
+          ({ timestamp, level, message, requestId, context, trace, stack }) => {
             const stackOutput = trace ?? stack;
+            const reqTag =
+              typeof requestId === "string" ? `[${requestId}] ` : "";
             // eslint-disable-next-line @typescript-eslint/restrict-template-expressions, @typescript-eslint/no-base-to-string
-            const baseLog = `${timestamp} [${level}] ${context ? `[${context}] ` : ""}${message}`;
+            const baseLog = `${timestamp} [${level}] ${reqTag}${context ? `[${context}] ` : ""}${message}`;
             // eslint-disable-next-line @typescript-eslint/restrict-template-expressions, @typescript-eslint/no-base-to-string
             return stackOutput ? `${baseLog}\n${stackOutput}` : baseLog;
           }
@@ -102,6 +116,7 @@ export class HzServerApiLogger implements LoggerService {
         silly: 6
       },
       format: format.combine(
+        requestContextFormat(),
         format.timestamp(),
         format.errors({ stack: true }),
         format.json()
