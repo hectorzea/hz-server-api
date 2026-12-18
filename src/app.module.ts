@@ -1,4 +1,4 @@
-import { Module } from "@nestjs/common";
+import { MiddlewareConsumer, Module, NestModule } from "@nestjs/common";
 import { AppController } from "./app.controller";
 import { AppService } from "./app.service";
 // import { MonitoringModule } from "./monitoring/monitoring.module";
@@ -14,6 +14,8 @@ import { LoggerModule } from "src/core/logger/logger.module";
 import { APP_FILTER } from "@nestjs/core";
 import { AllExceptionsFilter } from "src/core/filters/all-exceptions.filter";
 import { AuthModule } from "./modules/auth/auth.module";
+import { HttpLoggerMiddleware } from "./core/logger/http-logger.middleware";
+import { RequestContextMiddleware } from "./core/logger/request-context.middleware";
 
 @Module({
   imports: [
@@ -37,4 +39,10 @@ import { AuthModule } from "./modules/auth/auth.module";
     { provide: APP_FILTER, useClass: AllExceptionsFilter }
   ]
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer
+      .apply(RequestContextMiddleware, HttpLoggerMiddleware)
+      .forRoutes("{*path}");
+  }
+}

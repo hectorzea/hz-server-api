@@ -1,12 +1,9 @@
-import {
-  Injectable,
-  CanActivate,
-  ExecutionContext,
-  UnauthorizedException
-} from "@nestjs/common";
+import { Injectable, CanActivate, ExecutionContext } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
-import { User } from "../interfaces/auth.interface";
 import { Request } from "express";
+import { InvalidTokenError, TokenMissingError } from "../errors/auth.error";
+import { TokenPayload } from "../interfaces/auth.interface";
+import { setRequestUserId } from "src/core/logger/request-context";
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -16,16 +13,17 @@ export class AuthGuard implements CanActivate {
     const token = this.extractTokenFromHeader(request);
 
     if (!token) {
-      throw new UnauthorizedException("Token not present");
+      throw new TokenMissingError();
     }
 
     try {
-      const payload = await this.jwtService.verifyAsync<User>(token, {
+      const payload = await this.jwtService.verifyAsync<TokenPayload>(token, {
         secret: process.env.JWT_SIGNATURE_PASSWORD
       });
       request["user"] = payload;
-    } catch {
-      throw new UnauthorizedException("Token inválido o expirado");
+      setRequestUserId(payload.id ?? payload.email);
+    } catch (error) {
+      throw new InvalidTokenError("Invalid or expired token", { cause: error });
     }
     return true;
   }
