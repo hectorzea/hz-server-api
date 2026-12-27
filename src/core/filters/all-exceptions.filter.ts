@@ -29,17 +29,22 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const { status, internalMessage, clientMessage, code } =
       this.resolveException(exception);
 
-    const logMessage = `[${code}] ${internalMessage} | ${request.method} ${request.url}`;
-    const logContext = "AllExceptionsFilter";
+    const logPayload = {
+      message: internalMessage,
+      code,
+      statusCode: status,
+      method: request.method,
+      path: request.url.split("?")[0]
+    };
 
     if (status >= 500) {
       this.logger.error(
-        logMessage,
+        logPayload,
         this.buildStackWithCause(exception),
-        logContext
+        AllExceptionsFilter.name
       );
     } else if (status >= 400) {
-      this.logger.warn(logMessage, AllExceptionsFilter.name);
+      this.logger.warn(logPayload, AllExceptionsFilter.name);
     }
 
     response.status(status).json({

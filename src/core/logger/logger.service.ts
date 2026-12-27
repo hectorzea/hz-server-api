@@ -18,6 +18,41 @@ const requestContextFormat = format((info) => {
   return info;
 });
 
+const BASE_CONSOLE_KEYS = new Set([
+  "timestamp",
+  "level",
+  "message",
+  "requestId",
+  "context",
+  "trace",
+  "stack",
+  "service",
+  "env",
+  "version"
+]);
+
+function serializeError(err: Error, depth = 0): Record<string, unknown> {
+  const serialized: Record<string, unknown> = {
+    name: err.name,
+    message: err.message,
+    stack: err.stack
+  };
+  if (err.cause instanceof Error && depth < 3) {
+    serialized.cause = serializeError(err.cause, depth + 1);
+  } else if (err.cause !== undefined) {
+    serialized.cause = err.cause;
+  }
+  return serialized;
+}
+
+function normalizeMeta(meta: Record<string, unknown>): Record<string, unknown> {
+  const normalized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(meta)) {
+    normalized[key] = value instanceof Error ? serializeError(value) : value;
+  }
+  return normalized;
+}
+
 @Injectable()
 export class HzServerApiLogger implements LoggerService {
   private logger: Logger;
@@ -33,23 +68,42 @@ export class HzServerApiLogger implements LoggerService {
     const activeExceptionHandlers: any[] = [];
     const activeRejectionHandlers: any[] = [];
 
-    // ─── Console: ALWAYS (Local & Production) ───
-    const consoleTransport = new transports.Console({
-      format: format.combine(
-        format.colorize(),
-        format.timestamp({ format: "YYYY-MM-DD HH:mm:ss" }),
-        format.printf(
-          ({ timestamp, level, message, requestId, context, trace, stack }) => {
+    const consoleFormat = isProduction
+      ? format.combine(format.timestamp(), format.json())
+      : format.combine(
+          format.colorize(),
+          format.timestamp({ format: "YYYY-MM-DD HH:mm:ss" }),
+          format.printf((info) => {
+            const {
+              timestamp,
+              level,
+              message,
+              requestId,
+              context,
+              trace,
+              stack
+            } = info;
             const stackOutput = trace ?? stack;
             const reqTag =
               typeof requestId === "string" ? `[${requestId}] ` : "";
+
+            const extraEntries = Object.entries(info).filter(
+              ([key, val]) => !BASE_CONSOLE_KEYS.has(key) && val !== undefined
+            );
+            const metaSuffix =
+              extraEntries.length > 0
+                ? ` ${JSON.stringify(Object.fromEntries(extraEntries))}`
+                : "";
+
             // eslint-disable-next-line @typescript-eslint/restrict-template-expressions, @typescript-eslint/no-base-to-string
-            const baseLog = `${timestamp} [${level}] ${reqTag}${context ? `[${context}] ` : ""}${message}`;
+            const baseLog = `${timestamp} [${level}] ${reqTag}${context ? `[${context}] ` : ""}${message}${metaSuffix}`;
             // eslint-disable-next-line @typescript-eslint/restrict-template-expressions, @typescript-eslint/no-base-to-string
             return stackOutput ? `${baseLog}\n${stackOutput}` : baseLog;
-          }
-        )
-      )
+          })
+        );
+
+    const consoleTransport = new transports.Console({
+      format: consoleFormat
     });
 
     activeTransports.push(consoleTransport);
@@ -113,6 +167,11 @@ export class HzServerApiLogger implements LoggerService {
     }
     this.logger = createLogger({
       level: logLevel,
+      defaultMeta: {
+        service: "hz-server-api",
+        env: nodeEnv,
+        version: this.configService.get<string>("npm_package_version", "0.0.1")
+      },
       levels: {
         error: 0,
         warn: 1,
@@ -135,89 +194,118 @@ export class HzServerApiLogger implements LoggerService {
       exitOnError: true
     });
   }
-
   log(message: unknown, ...optionalParams: unknown[]) {
-    const { formattedMessage, context } = this.parseLogArgs(
+    const { formattedMessage, meta, context } = this.parseLogArgs(
       message,
       optionalParams
     );
-    this.logger.info(formattedMessage, { context });
+    this.logger.info(formattedMessage, { ...meta, context });
   }
 
   error(message: unknown, ...optionalParams: unknown[]) {
-    const { formattedMessage, trace, context } = this.parseErrorArgs(
+    const { formattedMessage, meta, trace, context } = this.parseErrorArgs(
       message,
       optionalParams
     );
-    this.logger.error(formattedMessage, { trace, context });
+    this.logger.error(formattedMessage, { ...meta, trace, context });
   }
 
   warn(message: unknown, ...optionalParams: unknown[]) {
-    const { formattedMessage, context } = this.parseLogArgs(
+    const { formattedMessage, meta, context } = this.parseLogArgs(
       message,
       optionalParams
     );
-    this.logger.warn(formattedMessage, { context });
+    this.logger.warn(formattedMessage, { ...meta, context });
   }
 
   debug(message: unknown, ...optionalParams: unknown[]) {
-    const { formattedMessage, context } = this.parseLogArgs(
+    const { formattedMessage, meta, context } = this.parseLogArgs(
       message,
       optionalParams
     );
-    this.logger.debug(formattedMessage, { context });
+    this.logger.debug(formattedMessage, { ...meta, context });
   }
 
   verbose(message: unknown, ...optionalParams: unknown[]) {
-    const { formattedMessage, context } = this.parseLogArgs(
+    const { formattedMessage, meta, context } = this.parseLogArgs(
       message,
       optionalParams
     );
-    this.logger.verbose(formattedMessage, { context });
+    this.logger.verbose(formattedMessage, { ...meta, context });
   }
 
   http(message: string, meta?: Record<string, unknown>) {
-    this.logger.log("http", message, { ...meta });
+    this.logger.log("http", message, meta ? normalizeMeta(meta) : {});
   }
 
   warnWithMeta(message: string, meta?: Record<string, unknown>) {
-    this.logger.warn(message, { ...meta });
+    this.logger.warn(message, meta ? normalizeMeta(meta) : {});
   }
 
   errorWithMeta(message: string, meta?: Record<string, unknown>) {
-    this.logger.error(message, { ...meta });
+    this.logger.error(message, meta ? normalizeMeta(meta) : {});
   }
 
-  private formatMessage(message: unknown): string {
-    if (message instanceof Error) return message.message;
-    if (typeof message === "object" && message !== null)
-      return JSON.stringify(message);
-    return String(message);
+  private extractMessageAndMeta(message: unknown): {
+    formattedMessage: string;
+    meta: Record<string, unknown>;
+  } {
+    if (message instanceof Error) {
+      return { formattedMessage: message.message, meta: {} };
+    }
+    if (
+      typeof message === "object" &&
+      message !== null &&
+      !Array.isArray(message)
+    ) {
+      const record = message as Record<string, unknown>;
+      const { message: innerMessage, ...rest } = record;
+      const formattedMessage =
+        typeof innerMessage === "string"
+          ? innerMessage
+          : JSON.stringify(record);
+      return {
+        formattedMessage,
+        meta: normalizeMeta(rest)
+      };
+    }
+    return { formattedMessage: String(message), meta: {} };
   }
 
   private parseLogArgs(message: unknown, optionalParams: unknown[]) {
     const lastParam = optionalParams[optionalParams.length - 1];
     const context = typeof lastParam === "string" ? lastParam : undefined;
+    const { formattedMessage, meta } = this.extractMessageAndMeta(message);
     return {
-      formattedMessage: this.formatMessage(message),
+      formattedMessage,
+      meta,
       context
     };
   }
 
   private parseErrorArgs(message: unknown, optionalParams: unknown[]) {
-    // Si llaman error(msg, trace, context) -> optionalParams tiene 2 elementos
-    // Si llaman error(msg, context)       -> optionalParams tiene 1 elemento
     let trace: string | undefined;
     let context: string | undefined;
+    const { formattedMessage, meta } = this.extractMessageAndMeta(message);
 
     if (optionalParams.length >= 2) {
-      trace =
-        typeof optionalParams[0] === "string" ? optionalParams[0] : undefined;
+      const first = optionalParams[0];
+      if (typeof first === "string") {
+        trace = first;
+      } else if (first instanceof Error) {
+        trace = first.stack;
+        meta.error = serializeError(first);
+      }
       context =
         typeof optionalParams[1] === "string" ? optionalParams[1] : undefined;
     } else if (optionalParams.length === 1) {
-      context =
-        typeof optionalParams[0] === "string" ? optionalParams[0] : undefined;
+      const only = optionalParams[0];
+      if (only instanceof Error) {
+        trace = only.stack;
+        meta.error = serializeError(only);
+      } else if (typeof only === "string") {
+        context = only;
+      }
     }
 
     if (!trace && message instanceof Error) {
@@ -225,7 +313,8 @@ export class HzServerApiLogger implements LoggerService {
     }
 
     return {
-      formattedMessage: this.formatMessage(message),
+      formattedMessage,
+      meta,
       trace,
       context
     };

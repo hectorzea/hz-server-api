@@ -124,7 +124,10 @@ export class HearthstoneService implements OnModuleInit {
 
   async saveMatchResults(matchData: MatchResultRawData): Promise<Game> {
     try {
-      this.logger.log(`Match URL: ${matchData.matchUrl}`);
+      this.logger.log({
+        message: "Scraping match results",
+        matchUrl: matchData.matchUrl
+      });
       const scrappedDataFromMatchUrl: ScrappedMatchResult =
         await this.extractorService.scrapeMatchUrl(matchData);
 

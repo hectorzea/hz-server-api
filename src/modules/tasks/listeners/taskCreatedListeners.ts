@@ -9,6 +9,10 @@ export class TaskCreatedListener {
 
   @OnEvent("task.created")
   handleTaskCreatedEvent(event: TaskCreatedEvent) {
-    this.logger.log(`✅ Task created → #${event.id} "${event.title}"`);
+    this.logger.log({
+      message: "Task created",
+      taskId: event.id,
+      title: event.title
+    });
   }
 }

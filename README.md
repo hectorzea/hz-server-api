@@ -71,5 +71,27 @@ $ npm run test:cov
 
 ## Observability and monitoring
 
-Grafana
+### Log Entry Schema (Structured JSON)
+
+All logs pass through `HzServerApiLogger` (Winston). In `production`, `stdout` outputs single-line JSON; in `development`, console output is colorized and human-readable while JSON logs are rotated daily under `logs/`.
+
+Base fields included on every log entry:
+- `timestamp`: ISO 8601 UTC timestamp
+- `level`: Severity level (`error`, `warn`, `info`, `http`, `verbose`, `debug`)
+- `message`: Short, static event description (variable data goes in structured fields)
+- `context`: NestJS class or module name
+- `requestId`: Per-request correlation ID (`X-Request-Id` via `AsyncLocalStorage`)
+- `userId`: Authenticated user identifier (when available)
+- `service`, `env`, `version`: Service metadata (`defaultMeta`)
+
+### Log Levels Guide
+
+| Level | When to use |
+|---|---|
+| `error` | Something failed and needs attention: 5xx responses, dependency failures, unexpected exceptions. |
+| `warn` | Anomalous but handled situation: relevant 4xx responses, retries, graceful degradation. |
+| `info` | Business and lifecycle events: app startup, task created, successful login. |
+| `http` | One access line per HTTP request (`HttpLoggerMiddleware`). |
+| `debug` | Diagnostic detail during development; disabled in production. |
+| `verbose` | Fine-grained trace detail enabled temporarily when needed. |
 

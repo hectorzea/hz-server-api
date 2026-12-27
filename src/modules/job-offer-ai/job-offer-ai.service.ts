@@ -66,7 +66,11 @@ export class JobOfferAiService implements OnModuleInit {
       const ai = new GoogleGenAI({
         apiKey: process.env.GOOGLE_AI_API_KEY
       });
-      this.logger.log("Calling AI Api...");
+      this.logger.log({
+        message: "Calling AI API",
+        jobUrl: linkedinJobUrl,
+        model: "gemini-3-flash-preview"
+      });
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: prompt

@@ -44,7 +44,7 @@ async function bootstrap() {
 
   const port = process.env.PORT ?? 3001;
   await app.listen(port);
-  logger.log(`hz-server-api running on port -> ${port}`, "Bootstrap");
+  logger.log({ message: "Server started", port: Number(port) }, "Bootstrap");
 }
 
 bootstrap()

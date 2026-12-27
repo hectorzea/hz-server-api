@@ -75,7 +75,11 @@ describe("AllExceptionsFilter", () => {
 
     // En el log sí queda el mensaje interno y la causa encadenada
     expect(mockLogger.error).toHaveBeenCalledWith(
-      expect.stringContaining("FS failure"),
+      expect.objectContaining({
+        message: "FS failure",
+        code: "TASK_FS_ERROR",
+        statusCode: 500
+      }),
       expect.stringContaining("Caused by: Error: ENOENT: secret path"),
       "AllExceptionsFilter"
     );
