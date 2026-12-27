@@ -66,15 +66,20 @@ describe("RequestContext (AsyncLocalStorage)", () => {
     const emitter = new EventEmitter2({ wildcard: true });
     let capturedRequestId: string | undefined;
 
-    emitter.on("task.created", async () => {
-      await delay(5);
-      capturedRequestId = getRequestContext()?.requestId;
+    const listenerFinished = new Promise<void>((resolve) => {
+      emitter.on("task.created", () => {
+        setTimeout(() => {
+          capturedRequestId = getRequestContext()?.requestId;
+          resolve();
+        }, 5);
+      });
     });
 
-    await runWithRequestContext({ requestId: "req-evento-777" }, async () => {
-      await emitter.emitAsync("task.created", { id: "1" });
+    runWithRequestContext({ requestId: "req-evento-777" }, () => {
+      emitter.emit("task.created", { id: "1" });
     });
 
+    await listenerFinished;
     expect(capturedRequestId).toBe("req-evento-777");
   });
 
