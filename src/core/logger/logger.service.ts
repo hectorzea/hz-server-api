@@ -6,6 +6,7 @@ import * as DailyRotateFile from "winston-daily-rotate-file";
 import * as path from "path";
 import * as fs from "fs";
 import { ConfigService } from "@nestjs/config";
+import { redactSensitiveFormat } from "./redact-sensitive.format";
 
 const requestContextFormat = format((info) => {
   const ctx = getRequestContext();
@@ -182,6 +183,7 @@ export class HzServerApiLogger implements LoggerService {
         silly: 6
       },
       format: format.combine(
+        redactSensitiveFormat(),
         requestContextFormat(),
         format.timestamp(),
         format.errors({ stack: true }),
