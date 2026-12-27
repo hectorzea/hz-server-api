@@ -54,9 +54,15 @@ function normalizeMeta(meta: Record<string, unknown>): Record<string, unknown> {
   return normalized;
 }
 
+interface FlushableTransport {
+  flush?: () => Promise<unknown>;
+  close?: () => void;
+}
+
 @Injectable()
 export class HzServerApiLogger implements LoggerService {
   private logger: Logger;
+  private lokiTransport?: FlushableTransport;
   constructor(private readonly configService: ConfigService) {
     const nodeEnv = this.configService.get<NodeEnv>("NODE_ENV", "development");
     const isProduction = nodeEnv === "production";
@@ -135,37 +141,46 @@ export class HzServerApiLogger implements LoggerService {
       activeRejectionHandlers.push(fileTransport);
     }
 
-    //Production Loki
-    if (isProduction && lokiHost) {
+    // ─── Loki Transport (Production, or local when LOKI_ENABLED=true) ───
+    const lokiEnabled =
+      isProduction || this.configService.get<string>("LOKI_ENABLED") === "true";
+
+    if (lokiEnabled && lokiHost) {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-require-imports
       const LokiTransport = require("winston-loki");
       // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call
-      const lokiTransport = new LokiTransport({
+      const loki = new LokiTransport({
         host: lokiHost,
-        basicAuth: `${lokiUser}:${lokiApiKey}`,
-        // labels that are being added to all logs
-        // this allows grafana to filter with {app="hz-server-api"}
+        ...(lokiUser && lokiApiKey
+          ? { basicAuth: `${lokiUser}:${lokiApiKey}` }
+          : {}),
+        // Low-cardinality labels ONLY (winston-loki adds `level` automatically)
+        // Query in Grafana with: {app="hz-server-api", environment="production"} | json
         labels: {
-          app: "grafanacloud-hzserverapi-logs",
-          environment: "production"
+          app: "hz-server-api",
+          environment: nodeEnv
         },
-
-        // Send logs as structured json
+        format: format.json(),
         json: true,
-
-        // group multiple logs instead of individual
         batching: true,
-
         interval: 5,
-
-        //if loki fails we show error
-        onConnectionError: (err) =>
+        timeout: 5000,
+        clearOnError: true,
+        replaceTimestamp: true,
+        // Managed explicitly by NestJS OnApplicationShutdown (Step 7.2)
+        gracefulShutdown: false,
+        onConnectionError: (err: unknown) => {
           // eslint-disable-next-line no-console
-          console.error("[Loki] Connection error:", err)
+          console.error("[Loki] Connection error:", err);
+        }
       });
 
-      activeTransports.push(lokiTransport);
+      this.lokiTransport = loki as FlushableTransport;
+      activeTransports.push(loki);
+      activeExceptionHandlers.push(loki);
+      activeRejectionHandlers.push(loki);
     }
+
     this.logger = createLogger({
       level: logLevel,
       defaultMeta: {
