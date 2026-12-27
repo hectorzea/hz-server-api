@@ -1,9 +1,11 @@
 import { Injectable, LoggerService } from "@nestjs/common";
 import { createLogger, format, transports, Logger } from "winston";
 import { getRequestContext } from "./request-context";
+import { LogLevel, NodeEnv } from "src/core/config/env.validation";
 import * as DailyRotateFile from "winston-daily-rotate-file";
 import * as path from "path";
 import * as fs from "fs";
+import { ConfigService } from "@nestjs/config";
 
 const requestContextFormat = format((info) => {
   const ctx = getRequestContext();
@@ -19,8 +21,13 @@ const requestContextFormat = format((info) => {
 @Injectable()
 export class HzServerApiLogger implements LoggerService {
   private logger: Logger;
-  constructor() {
-    const isProduction = process.env.NODE_ENV === "production";
+  constructor(private readonly configService: ConfigService) {
+    const nodeEnv = this.configService.get<NodeEnv>("NODE_ENV", "development");
+    const isProduction = nodeEnv === "production";
+    const logLevel = this.configService.get<LogLevel>("LOG_LEVEL", "http");
+    const lokiHost = this.configService.get<string>("LOKI_HOST");
+    const lokiUser = this.configService.get<string>("LOKI_USER", "");
+    const lokiApiKey = this.configService.get<string>("LOKI_API_KEY", "");
 
     const activeTransports: any[] = [];
     const activeExceptionHandlers: any[] = [];
@@ -74,13 +81,13 @@ export class HzServerApiLogger implements LoggerService {
     }
 
     //Production Loki
-    if (isProduction && process.env.LOKI_HOST) {
+    if (isProduction && lokiHost) {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-require-imports
       const LokiTransport = require("winston-loki");
       // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call
       const lokiTransport = new LokiTransport({
-        host: process.env.LOKI_HOST,
-        basicAuth: `${process.env.LOKI_USER}:${process.env.LOKI_API_KEY}`,
+        host: lokiHost,
+        basicAuth: `${lokiUser}:${lokiApiKey}`,
         // labels that are being added to all logs
         // this allows grafana to filter with {app="hz-server-api"}
         labels: {
@@ -105,7 +112,7 @@ export class HzServerApiLogger implements LoggerService {
       activeTransports.push(lokiTransport);
     }
     this.logger = createLogger({
-      level: process.env.LOG_LEVEL || "http",
+      level: logLevel,
       levels: {
         error: 0,
         warn: 1,

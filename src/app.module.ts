@@ -16,10 +16,14 @@ import { AllExceptionsFilter } from "src/core/filters/all-exceptions.filter";
 import { AuthModule } from "./modules/auth/auth.module";
 import { HttpLoggerMiddleware } from "./core/logger/http-logger.middleware";
 import { RequestContextMiddleware } from "./core/logger/request-context.middleware";
+import { validateEnv } from "src/core/config/env.validation";
 
 @Module({
   imports: [
-    ConfigModule.forRoot(),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validate: validateEnv
+    }),
     LoggerModule,
     EventEmitterModule.forRoot({ wildcard: true }),
     MongooseModule.forRoot(process.env.MONGO_DB_CLUSTER_URL!),
