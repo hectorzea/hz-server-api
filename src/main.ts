@@ -15,6 +15,7 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
 
   app.useLogger(logger);
+  app.enableShutdownHooks();
 
   app.useGlobalPipes(
     new ValidationPipe({

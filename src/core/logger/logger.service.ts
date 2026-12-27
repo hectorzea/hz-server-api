@@ -1,4 +1,8 @@
-import { Injectable, LoggerService } from "@nestjs/common";
+import {
+  Injectable,
+  LoggerService,
+  OnApplicationShutdown
+} from "@nestjs/common";
 import { createLogger, format, transports, Logger } from "winston";
 import { getRequestContext } from "./request-context";
 import { LogLevel, NodeEnv } from "src/core/config/env.validation";
@@ -57,12 +61,17 @@ function normalizeMeta(meta: Record<string, unknown>): Record<string, unknown> {
 interface FlushableTransport {
   flush?: () => Promise<unknown>;
   close?: () => void;
+  batcher?: {
+    close: () => Promise<void>;
+  };
 }
 
 @Injectable()
-export class HzServerApiLogger implements LoggerService {
+export class HzServerApiLogger implements LoggerService, OnApplicationShutdown {
   private logger: Logger;
   private lokiTransport?: FlushableTransport;
+  private isClosing = false;
+
   constructor(private readonly configService: ConfigService) {
     const nodeEnv = this.configService.get<NodeEnv>("NODE_ENV", "development");
     const isProduction = nodeEnv === "production";
@@ -208,9 +217,53 @@ export class HzServerApiLogger implements LoggerService {
       transports: activeTransports,
       exceptionHandlers: activeExceptionHandlers,
       rejectionHandlers: activeRejectionHandlers,
-      exitOnError: true
+      exitOnError: () => {
+        setImmediate(() => {
+          void this.flushAndClose(3000).finally(() => {
+            process.exit(1);
+          });
+        });
+        return false;
+      }
     });
   }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.flushAndClose(3000);
+  }
+
+  async flushAndClose(timeoutMs = 3000): Promise<void> {
+    if (this.isClosing) return;
+    this.isClosing = true;
+
+    if (this.lokiTransport) {
+      const closeLoki = async () => {
+        if (this.lokiTransport?.batcher?.close) {
+          await this.lokiTransport.batcher.close();
+        } else {
+          await this.lokiTransport?.flush?.();
+          this.lokiTransport?.close?.();
+        }
+      };
+
+      let timer: NodeJS.Timeout | undefined;
+      const timeoutGuard = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      });
+
+      try {
+        await Promise.race([closeLoki(), timeoutGuard]);
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.error("[Loki] Error flushing logs on shutdown:", err);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    this.logger.close();
+  }
+
   log(message: unknown, ...optionalParams: unknown[]) {
     const { formattedMessage, meta, context } = this.parseLogArgs(
       message,

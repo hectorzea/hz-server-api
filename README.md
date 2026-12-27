@@ -95,3 +95,20 @@ Base fields included on every log entry:
 | `debug` | Diagnostic detail during development; disabled in production. |
 | `verbose` | Fine-grained trace detail enabled temporarily when needed. |
 
+### Production Shipping (`winston-loki`) & Graceful Shutdown
+
+When `NODE_ENV=production` (or `LOKI_ENABLED=true`) and `LOKI_HOST` is configured, logs and uncaught exceptions/rejections are shipped to Grafana Loki with low-cardinality labels (`app`, `environment`, `level` — high-cardinality fields like `requestId` and `userId` stay inside the JSON payload):
+
+| Option | Value | Purpose (verified in `winston-loki@6.1.4`) |
+|---|---|---|
+| `format` | `format.json()` | Forces `winston-loki` to send pure JSON lines parseable by LogQL `\| json`. |
+| `json` | `true` | Sends HTTP payloads as `application/json` instead of Snappy/Protobuf. |
+| `batching` / `interval` | `true` / `5` | Groups logs in memory and pushes every 5 seconds. |
+| `timeout` | `5000` | Aborts hung HTTP requests to Loki after 5s. |
+| `clearOnError` | `true` | Prevents unbounded memory growth (`_requeue`) if Loki is down for long periods. |
+| `replaceTimestamp` | `true` | Uses push timestamp so Loki never rejects slightly out-of-order entries. |
+| `gracefulShutdown` | `false` | Disabled internal `async-exit-hook` so NestJS `OnApplicationShutdown` flushes (`batcher.close()`) with a 3s max timeout after in-flight requests finish. |
+
+#### Architectural Alternative: Stdout + Collector Agent (Grafana Alloy)
+In larger deployments (Kubernetes / dedicated VMs), an alternative to in-process shipping (`winston-loki`) is having the Node.js process **only write single-line JSON to `stdout`** while an external sidecar/daemon agent (**Grafana Alloy**, Promtail, or Vector) tails container `stdout` and ships batches, retries, and disk buffers to Loki outside the Node.js event loop. On single-container PaaS hosts like Render (without sidecar agents), in-process `winston-loki` with `clearOnError` and bounded shutdown flush provides a lightweight, zero-infra solution.
+
