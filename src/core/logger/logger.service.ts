@@ -23,6 +23,15 @@ const requestContextFormat = format((info) => {
   return info;
 });
 
+const stripLokiRestFormat = format((info) => {
+  for (const key of Object.keys(info)) {
+    if (key !== "message" && key !== "timestamp") {
+      delete info[key];
+    }
+  }
+  return info;
+});
+
 const BASE_CONSOLE_KEYS = new Set([
   "timestamp",
   "level",
@@ -169,7 +178,7 @@ export class HzServerApiLogger implements LoggerService, OnApplicationShutdown {
           app: "hz-server-api",
           environment: nodeEnv
         },
-        format: format.json(),
+        format: format.combine(format.json(), stripLokiRestFormat()),
         json: true,
         batching: true,
         interval: 5,

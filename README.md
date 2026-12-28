@@ -112,3 +112,27 @@ When `NODE_ENV=production` (or `LOKI_ENABLED=true`) and `LOKI_HOST` is configure
 #### Architectural Alternative: Stdout + Collector Agent (Grafana Alloy)
 In larger deployments (Kubernetes / dedicated VMs), an alternative to in-process shipping (`winston-loki`) is having the Node.js process **only write single-line JSON to `stdout`** while an external sidecar/daemon agent (**Grafana Alloy**, Promtail, or Vector) tails container `stdout` and ships batches, retries, and disk buffers to Loki outside the Node.js event loop. On single-container PaaS hosts like Render (without sidecar agents), in-process `winston-loki` with `clearOnError` and bounded shutdown flush provides a lightweight, zero-infra solution.
 
+### Local Observability Stack (Loki + Grafana + Prometheus)
+
+For a full Spanish workflow & LogQL auditing manual, see [observability/GUIA_GRAFANA_AUDITORIA.md](./observability/GUIA_GRAFANA_AUDITORIA.md).
+
+1. **Start the local observability containers** (Loki `:3100`, Prometheus `:9090`, Grafana `:3000` with auto-provisioned datasources):
+   ```bash
+   npm run obs:up
+   ```
+2. **Start the API shipping logs to local Loki** (overrides `LOKI_HOST` to `http://localhost:3100` for that session without modifying `.env`):
+   ```bash
+   npm run start:obs
+   ```
+3. **Open Grafana Explore** at `http://localhost:3000/explore` (Loki is pre-selected as default) and run LogQL queries:
+   - **Errors in the last hour:** `{app="hz-server-api", level="error"} | json`
+   - **Full trace of a single request:** `{app="hz-server-api"} | json | requestId="<uuid>"`
+   - **Slow HTTP requests (> 500ms):** `{app="hz-server-api"} | json | context="HTTP" | durationMs > 500`
+   - **4xx responses grouped by path:** `sum by (path, statusCode) (count_over_time({app="hz-server-api"} | json | context="HTTP" | statusCode >= 400 and statusCode < 500 [$__auto]))`
+   - **Logs from a specific NestJS context:** `{app="hz-server-api"} | json | context="AllExceptionsFilter"`
+4. **Stop the observability containers** when done:
+   ```bash
+   npm run obs:down
+   ```
+
+
