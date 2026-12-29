@@ -1,17 +1,38 @@
-import { Injectable, OnModuleInit } from "@nestjs/common";
-import * as client from "prom-client";
-import { Counter } from "prom-client"; // Importar el tipo Counter explícitamente
+import { Injectable } from "@nestjs/common";
+import {
+  collectDefaultMetrics,
+  Counter,
+  Histogram,
+  Registry
+} from "prom-client";
+
+type HttpMetricLabels = "method" | "route" | "status_code";
 
 @Injectable()
-export class MonitoringService implements OnModuleInit {
-  public register = new client.Registry();
-  private httpRequestCounter: Counter<string>;
+export class MonitoringService {
+  public readonly register = new Registry();
+  private readonly httpRequestCounter: Counter<HttpMetricLabels>;
+  private readonly httpRequestDuration: Histogram<HttpMetricLabels>;
 
-  onModuleInit() {
-    this.httpRequestCounter = new client.Counter({
+  constructor() {
+    this.register.setDefaultLabels({ app: "hz-server-api" });
+
+    collectDefaultMetrics({
+      register: this.register
+    });
+
+    this.httpRequestCounter = new Counter({
       name: "http_requests_total",
       help: "Total number of HTTP requests",
       labelNames: ["method", "route", "status_code"],
+      registers: [this.register]
+    });
+
+    this.httpRequestDuration = new Histogram({
+      name: "http_request_duration_seconds",
+      help: "HTTP request latency in seconds",
+      labelNames: ["method", "route", "status_code"],
+      buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
       registers: [this.register]
     });
   }
@@ -20,11 +41,18 @@ export class MonitoringService implements OnModuleInit {
     return this.register.metrics();
   }
 
-  incrementHttpRequestCounter(
+  recordHttpRequest(
     method: string,
     route: string,
-    statusCode: number
+    statusCode: number,
+    durationSeconds: number
   ): void {
-    this.httpRequestCounter.inc({ method, route, status_code: statusCode });
+    const labels = {
+      method,
+      route,
+      status_code: String(statusCode)
+    };
+    this.httpRequestCounter.inc(labels);
+    this.httpRequestDuration.observe(labels, durationSeconds);
   }
 }
