@@ -1,7 +1,11 @@
-import { Controller, Get, Res } from "@nestjs/common";
-import { MonitoringService } from "./monitoring.service";
+import { Controller, Get, Res, UseGuards } from "@nestjs/common";
+import { ApiExcludeController } from "@nestjs/swagger";
 import { Response } from "express";
+import { MonitoringService } from "./monitoring.service";
+import { MetricsGuard } from "./metrics.guard";
 
+@ApiExcludeController()
+@UseGuards(MetricsGuard)
 @Controller()
 export class MonitoringController {
   constructor(private readonly monitoringService: MonitoringService) {}

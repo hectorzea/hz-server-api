@@ -17,7 +17,10 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "obs:up": "docker compose -f docker-compose.observability.yml up -d",
+    "obs:down": "docker compose -f docker-compose.observability.yml down",
+    "start:obs": "LOKI_ENABLED=true LOKI_HOST=http://localhost:3100 LOKI_USER= LOKI_API_KEY= nest start --watch"
   },
   "dependencies": {
     "@google/genai": "^1.5.1",
@@ -36,7 +39,6 @@
     "class-validator": "^0.15.1",
     "cookie-parser": "^1.4.7",
     "mongoose": "^8.16.5",
-    "nest-winston": "^1.10.2",
     "prom-client": "^15.1.3",
     "puppeteer": "^24.10.0",
     "reflect-metadata": "^0.2.2",
@@ -83,6 +85,9 @@
       "ts"
     ],
     "rootDir": "src",
+    "moduleNameMapper": {
+      "^src/(.*)$": "<rootDir>/$1"
+    },
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
       "^.+\\.(t|j)s$": "ts-jest"

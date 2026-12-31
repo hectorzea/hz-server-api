@@ -71,5 +71,68 @@ $ npm run test:cov
 
 ## Observability and monitoring
 
-Grafana
+### Log Entry Schema (Structured JSON)
+
+All logs pass through `HzServerApiLogger` (Winston). In `production`, `stdout` outputs single-line JSON; in `development`, console output is colorized and human-readable while JSON logs are rotated daily under `logs/`.
+
+Base fields included on every log entry:
+- `timestamp`: ISO 8601 UTC timestamp
+- `level`: Severity level (`error`, `warn`, `info`, `http`, `verbose`, `debug`)
+- `message`: Short, static event description (variable data goes in structured fields)
+- `context`: NestJS class or module name
+- `requestId`: Per-request correlation ID (`X-Request-Id` via `AsyncLocalStorage`)
+- `userId`: Authenticated user identifier (when available)
+- `service`, `env`, `version`: Service metadata (`defaultMeta`)
+
+### Log Levels Guide
+
+| Level | When to use |
+|---|---|
+| `error` | Something failed and needs attention: 5xx responses, dependency failures, unexpected exceptions. |
+| `warn` | Anomalous but handled situation: relevant 4xx responses, retries, graceful degradation. |
+| `info` | Business and lifecycle events: app startup, task created, successful login. |
+| `http` | One access line per HTTP request (`HttpLoggerMiddleware`). |
+| `debug` | Diagnostic detail during development; disabled in production. |
+| `verbose` | Fine-grained trace detail enabled temporarily when needed. |
+
+### Production Shipping (`winston-loki`) & Graceful Shutdown
+
+When `NODE_ENV=production` (or `LOKI_ENABLED=true`) and `LOKI_HOST` is configured, logs and uncaught exceptions/rejections are shipped to Grafana Loki with low-cardinality labels (`app`, `environment`, `level` — high-cardinality fields like `requestId` and `userId` stay inside the JSON payload):
+
+| Option | Value | Purpose (verified in `winston-loki@6.1.4`) |
+|---|---|---|
+| `format` | `format.json()` | Forces `winston-loki` to send pure JSON lines parseable by LogQL `\| json`. |
+| `json` | `true` | Sends HTTP payloads as `application/json` instead of Snappy/Protobuf. |
+| `batching` / `interval` | `true` / `5` | Groups logs in memory and pushes every 5 seconds. |
+| `timeout` | `5000` | Aborts hung HTTP requests to Loki after 5s. |
+| `clearOnError` | `true` | Prevents unbounded memory growth (`_requeue`) if Loki is down for long periods. |
+| `replaceTimestamp` | `true` | Uses push timestamp so Loki never rejects slightly out-of-order entries. |
+| `gracefulShutdown` | `false` | Disabled internal `async-exit-hook` so NestJS `OnApplicationShutdown` flushes (`batcher.close()`) with a 3s max timeout after in-flight requests finish. |
+
+#### Architectural Alternative: Stdout + Collector Agent (Grafana Alloy)
+In larger deployments (Kubernetes / dedicated VMs), an alternative to in-process shipping (`winston-loki`) is having the Node.js process **only write single-line JSON to `stdout`** while an external sidecar/daemon agent (**Grafana Alloy**, Promtail, or Vector) tails container `stdout` and ships batches, retries, and disk buffers to Loki outside the Node.js event loop. On single-container PaaS hosts like Render (without sidecar agents), in-process `winston-loki` with `clearOnError` and bounded shutdown flush provides a lightweight, zero-infra solution.
+
+### Local Observability Stack (Loki + Grafana + Prometheus)
+
+For a full Spanish workflow & LogQL auditing manual, see [observability/GUIA_GRAFANA_AUDITORIA.md](./observability/GUIA_GRAFANA_AUDITORIA.md).
+
+1. **Start the local observability containers** (Loki `:3100`, Prometheus `:9090`, Grafana `:3000` with auto-provisioned datasources):
+   ```bash
+   npm run obs:up
+   ```
+2. **Start the API shipping logs to local Loki** (overrides `LOKI_HOST` to `http://localhost:3100` for that session without modifying `.env`):
+   ```bash
+   npm run start:obs
+   ```
+3. **Open Grafana Explore** at `http://localhost:3000/explore` (Loki is pre-selected as default) and run LogQL queries:
+   - **Errors in the last hour:** `{app="hz-server-api", level="error"} | json`
+   - **Full trace of a single request:** `{app="hz-server-api"} | json | requestId="<uuid>"`
+   - **Slow HTTP requests (> 500ms):** `{app="hz-server-api"} | json | context="HTTP" | durationMs > 500`
+   - **4xx responses grouped by path:** `sum by (path, statusCode) (count_over_time({app="hz-server-api"} | json | context="HTTP" | statusCode >= 400 and statusCode < 500 [$__auto]))`
+   - **Logs from a specific NestJS context:** `{app="hz-server-api"} | json | context="AllExceptionsFilter"`
+4. **Stop the observability containers** when done:
+   ```bash
+   npm run obs:down
+   ```
+
 

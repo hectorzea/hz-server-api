@@ -1,0 +1,14 @@
+apiVersion: 1
+
+providers:
+  - name: "HZ Server API Dashboards"
+    orgId: 1
+    folder: "HZ Server API"
+    type: file
+    disableDeletion: false
+    editable: true
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards/json
+      foldersFromFilesStructure: false
