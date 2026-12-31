@@ -1,7 +1,7 @@
 import { MiddlewareConsumer, Module, NestModule } from "@nestjs/common";
 import { AppController } from "./app.controller";
 import { AppService } from "./app.service";
-// import { MonitoringModule } from "./monitoring/monitoring.module";
+import { MonitoringModule } from "src/core/monitoring/monitoring.module";
 // import { ExtractorModule } from "./extractor/extractor.module";
 import { JobOfferAiModule } from "src/modules/job-offer-ai/job-offer-ai.module";
 import { ConfigModule } from "@nestjs/config";
@@ -25,6 +25,7 @@ import { validateEnv } from "src/core/config/env.validation";
       validate: validateEnv
     }),
     LoggerModule,
+    MonitoringModule,
     EventEmitterModule.forRoot({ wildcard: true }),
     MongooseModule.forRoot(process.env.MONGO_DB_CLUSTER_URL!),
     TasksModule,

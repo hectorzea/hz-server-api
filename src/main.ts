@@ -5,9 +5,6 @@ import * as cookieParser from "cookie-parser";
 import { ConfigService } from "@nestjs/config";
 import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
 import { ValidationPipe } from "@nestjs/common";
-//TODO: esto del monitoring
-// import { MonitoringInterceptor } from "./monitoring/monitoring.interceptor";
-// import { MonitoringService } from "./monitoring/monitoring.service";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
